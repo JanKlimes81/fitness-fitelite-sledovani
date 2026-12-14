@@ -1,0 +1,36 @@
+name: Sledovani obsazenosti Fit Elite
+
+on:
+  schedule:
+    # Spouští se každých 15 minut (v 0., 15., 30. a 45. minutě)
+    - cron: '*/15 * * * *'
+  workflow_dispatch: # Umožní ruční spuštění pro otestování
+
+permissions:
+  contents: write # Nutné pro zápis CSV zpět do repozitáře
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v4
+
+      - name: Nastavení Pythonu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalace knihoven
+        run: pip install -r requirements.txt
+
+      - name: Spuštění scraperu
+        run: python scraper.py
+
+      - name: Uložení dat do GitHubu
+        run: |
+          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.name "github-actions[bot]"
+          git add obsazenost.csv
+          git diff --quiet && git diff --staged --quiet || git commit -m "Aktualizace obsazenosti"
+          git push
