@@ -2,12 +2,11 @@ name: Sledovani obsazenosti Fit Elite
 
 on:
   schedule:
-    # Spouští se každých 15 minut (v 0., 15., 30. a 45. minutě)
-    - cron: '*/15 * * * *'
-  workflow_dispatch: # Umožní ruční spuštění pro otestování
+    - cron: '*/15 4-21 * * *'
+  workflow_dispatch:
 
 permissions:
-  contents: write # Nutné pro zápis CSV zpět do repozitáře
+  contents: write
 
 jobs:
   scrape:
@@ -21,8 +20,10 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Instalace knihoven
-        run: pip install -r requirements.txt
+      - name: Instalace knihoven a prohlížeče
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium
 
       - name: Spuštění scraperu
         run: python scraper.py
