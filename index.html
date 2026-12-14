@@ -4,16 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Obsazenost Fit Elite Česká Lípa</title>
-    <script src="https://cloudflare.com"></script>
-    <script src="https://cloudflare.com"></script>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 1000px; margin: 0 auto; padding: 20px; background: #f4f6f9; color: #333; }
         .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 24px; }
-        h1 { text-align: center; color: #1a202c; }
+        h1 { text-align: center; color: #1a202c; margin-bottom: 8px; }
         h2 { margin-top: 0; font-size: 1.2rem; color: #2d3748; }
-        .controls { margin-bottom: 15px; display: flex; align-items: center; gap: 10px; }
+        .controls { margin-bottom: 15px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
         select { padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e0; font-size: 1rem; }
-        .status { text-align: center; font-size: 0.9rem; color: #666; margin-bottom: 20px; }
+        .status { text-align: center; font-size: 0.95rem; color: #555; margin-bottom: 20px; }
+        .legend { display: flex; gap: 15px; font-size: 0.9rem; align-items: center; }
+        .dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-right: 4px; }
+        canvas { width: 100%; height: auto; display: block; }
     </style>
 </head>
 <body>
@@ -21,133 +22,173 @@
     <div class="status" id="status">Načítám data...</div>
 
     <div class="card">
-        <h2>Vytíženost podle hodiny: Průměr, Minimum a Maximum</h2>
+        <h2>Vytíženost podle hodiny: Minimum, Průměr a Maximum</h2>
         <div class="controls">
-            <label for="daySelect">Vyber den:</label>
-            <select id="daySelect">
-                <option value="Monday">Pondělí</option>
-                <option value="Tuesday">Úterý</option>
-                <option value="Wednesday">Středa</option>
-                <option value="Thursday">Čtvrtek</option>
-                <option value="Friday">Pátek</option>
-                <option value="Saturday">Sobota</option>
-                <option value="Sunday">Neděle</option>
-            </select>
+            <div>
+                <label for="daySelect">Vyber den: </label>
+                <select id="daySelect">
+                    <option value="Monday">Pondělí</option>
+                    <option value="Tuesday">Úterý</option>
+                    <option value="Wednesday">Středa</option>
+                    <option value="Thursday">Čtvrtek</option>
+                    <option value="Friday">Pátek</option>
+                    <option value="Saturday">Sobota</option>
+                    <option value="Sunday">Neděle</option>
+                </select>
+            </div>
+            <div class="legend">
+                <span><i class="dot" style="background:#48bb78"></i>Minimum</span>
+                <span><i class="dot" style="background:#3182ce"></i>Průměr</span>
+                <span><i class="dot" style="background:#e53e3e"></i>Maximum</span>
+            </div>
         </div>
-        <canvas id="avgChart" height="120"></canvas>
+        <canvas id="avgChart" width="900" height="340"></canvas>
     </div>
 
     <div class="card">
         <h2>Posledních 48 záznamů (Detailní vývoj)</h2>
-        <canvas id="recentChart" height="110"></canvas>
+        <canvas id="recentChart" width="900" height="300"></canvas>
     </div>
 
     <script>
         let rawData = [];
-        let avgChartInstance = null;
-
         const daysEn = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
         document.getElementById('daySelect').value = daysEn[new Date().getDay()];
 
-        Papa.parse('obsazenost.csv?t=' + new Date().getTime(), {
-            download: true,
-            header: true,
-            skipEmptyLines: true,
-            complete: function(results) {
-                rawData = results.data.filter(r => r.timestamp && r.occupancy_percent);
-                if (rawData.length === 0) {
+        fetch('obsazenost.csv?t=' + Date.now())
+            .then(res => res.text())
+            .then(text => {
+                const lines = text.trim().split('\n');
+                if (lines.length <= 1) {
                     document.getElementById('status').innerText = "Zatím nejsou nasbíraná žádná data.";
                     return;
                 }
+                rawData = lines.slice(1).map(line => {
+                    const [timestamp, day_of_week, hour, occupancy_percent] = line.split(',');
+                    return {
+                        timestamp: timestamp?.trim(),
+                        day_of_week: day_of_week?.trim(),
+                        hour: parseInt(hour),
+                        occupancy: parseFloat(occupancy_percent)
+                    };
+                }).filter(r => r.timestamp && !isNaN(r.occupancy));
+
                 const last = rawData[rawData.length - 1];
-                document.getElementById('status').innerText = `Poslední měření: ${last.timestamp} (${last.occupancy_percent} %) | Celkem záznamů: ${rawData.length}`;
+                document.getElementById('status').innerText = `Poslední měření: ${last.timestamp} (${last.occupancy} %) | Celkem záznamů: ${rawData.length}`;
                 
-                renderRecentChart();
-                renderAvgChart();
-            }
-        });
-
-        document.getElementById('daySelect').addEventListener('change', renderAvgChart);
-
-        function renderAvgChart() {
-            const selectedDay = document.getElementById('daySelect').value;
-            const dayData = rawData.filter(r => r.day_of_week === selectedDay);
-
-            const hours = Array.from({length: 17}, (_, i) => i + 6);
-            const averages = [];
-            const mins = [];
-            const maxs = [];
-
-            hours.forEach(h => {
-                const items = dayData.filter(r => parseInt(r.hour) === h);
-                if (items.length === 0) {
-                    averages.push(null);
-                    mins.push(null);
-                    maxs.push(null);
-                } else {
-                    const values = items.map(cur => parseFloat(cur.occupancy_percent));
-                    const sum = values.reduce((acc, val) => acc + val, 0);
-                    averages.push(Math.round(sum / values.length));
-                    mins.push(Math.min(...values));
-                    maxs.push(Math.max(...values));
-                }
+                drawAvgChart();
+                drawRecentChart();
+            })
+            .catch(() => {
+                document.getElementById('status').innerText = "Chyba při načítání souboru obsazenost.csv";
             });
 
-            const ctx = document.getElementById('avgChart').getContext('2d');
-            if (avgChartInstance) avgChartInstance.destroy();
+        document.getElementById('daySelect').addEventListener('change', drawAvgChart);
 
-            avgChartInstance = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: hours.map(h => h + ':00'),
-                    datasets: [
-                        {
-                            label: 'Minimum (%)',
-                            data: mins,
-                            backgroundColor: 'rgba(72, 187, 120, 0.8)',
-                            borderRadius: 4
-                        },
-                        {
-                            label: 'Průměr (%)',
-                            data: averages,
-                            backgroundColor: 'rgba(49, 130, 206, 0.85)',
-                            borderRadius: 4
-                        },
-                        {
-                            label: 'Maximum (%)',
-                            data: maxs,
-                            backgroundColor: 'rgba(229, 62, 62, 0.8)',
-                            borderRadius: 4
+        function drawGrid(ctx, w, h, pad) {
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.fillStyle = '#718096';
+            ctx.font = '12px sans-serif';
+            ctx.textAlign = 'right';
+            for (let p = 0; p <= 100; p += 20) {
+                const y = pad.top + (h - pad.top - pad.bottom) * (1 - p / 100);
+                ctx.beginPath();
+                ctx.moveTo(pad.left, y);
+                ctx.lineTo(w - pad.right, y);
+                ctx.stroke();
+                ctx.fillText(p + '%', pad.left - 8, y + 4);
+            }
+        }
+
+        function drawAvgChart() {
+            const canvas = document.getElementById('avgChart');
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width, h = canvas.height;
+            const pad = { top: 25, right: 20, bottom: 35, left: 45 };
+            ctx.clearRect(0, 0, w, h);
+            drawGrid(ctx, w, h, pad);
+
+            const selectedDay = document.getElementById('daySelect').value;
+            const dayData = rawData.filter(r => r.day_of_week === selectedDay);
+            const hours = Array.from({length: 17}, (_, i) => i + 6);
+            const plotW = w - pad.left - pad.right;
+            const plotH = h - pad.top - pad.bottom;
+            const groupW = plotW / hours.length;
+            const barW = Math.min(11, (groupW - 8) / 3);
+
+            hours.forEach((hr, i) => {
+                const cx = pad.left + i * groupW + groupW / 2;
+                ctx.fillStyle = '#4a5568';
+                ctx.font = '11px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(hr + ':00', cx, h - 12);
+
+                const items = dayData.filter(r => r.hour === hr).map(r => r.occupancy);
+                if (items.length > 0) {
+                    const minVal = Math.min(...items);
+                    const avgVal = Math.round(items.reduce((a, b) => a + b, 0) / items.length);
+                    const maxVal = Math.max(...items);
+                    const vals = [
+                        { v: minVal, color: '#48bb78' },
+                        { v: avgVal, color: '#3182ce' },
+                        { v: maxVal, color: '#e53e3e' }
+                    ];
+                    vals.forEach((item, idx) => {
+                        const bh = (item.v / 100) * plotH;
+                        const bx = cx - (barW * 1.5) + idx * barW;
+                        const by = pad.top + plotH - bh;
+                        ctx.fillStyle = item.color;
+                        ctx.fillRect(bx, by, barW - 1, bh);
+                        if (idx === 1) {
+                            ctx.fillStyle = '#1a202c';
+                            ctx.font = 'bold 10px sans-serif';
+                            ctx.fillText(item.v + '%', cx, by - 5);
                         }
-                    ]
-                },
-                options: {
-                    scales: { y: { beginAtZero: true, max: 100 } },
-                    plugins: {
-                        tooltip: { mode: 'index', intersect: false }
-                    }
+                    });
                 }
             });
         }
 
-        function renderRecentChart() {
+        function drawRecentChart() {
+            const canvas = document.getElementById('recentChart');
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width, h = canvas.height;
+            const pad = { top: 20, right: 20, bottom: 45, left: 45 };
+            ctx.clearRect(0, 0, w, h);
+            drawGrid(ctx, w, h, pad);
+
             const recent = rawData.slice(-48);
-            const ctx = document.getElementById('recentChart').getContext('2d');
-            new Chart(ctx, {
-                type: 'line',
-                data: {
-                    labels: recent.map(r => r.timestamp.slice(5, 16)),
-                    datasets: [{
-                        label: 'Obsazenost (%)',
-                        data: recent.map(r => parseFloat(r.occupancy_percent)),
-                        borderColor: '#38a169',
-                        backgroundColor: 'rgba(56, 161, 105, 0.15)',
-                        fill: true,
-                        tension: 0.3
-                    }]
-                },
-                options: {
-                    scales: { y: { beginAtZero: true, max: 100 } }
+            if (recent.length === 0) return;
+
+            const plotW = w - pad.left - pad.right;
+            const plotH = h - pad.top - pad.bottom;
+            const stepX = recent.length > 1 ? plotW / (recent.length - 1) : plotW / 2;
+
+            ctx.strokeStyle = '#38a169';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+
+            recent.forEach((r, i) => {
+                const x = pad.left + (recent.length > 1 ? i * stepX : plotW / 2);
+                const y = pad.top + plotH * (1 - r.occupancy / 100);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            recent.forEach((r, i) => {
+                const x = pad.left + (recent.length > 1 ? i * stepX : plotW / 2);
+                const y = pad.top + plotH * (1 - r.occupancy / 100);
+                ctx.fillStyle = '#2f855a';
+                ctx.beginPath();
+                ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (recent.length <= 12 || i % Math.ceil(recent.length / 8) === 0) {
+                    ctx.fillStyle = '#4a5568';
+                    ctx.font = '11px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(r.timestamp.slice(5, 16), x, h - 15);
                 }
             });
         }
