@@ -3,40 +3,37 @@ import os
 import re
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
-import requests
-from bs4 import BeautifulSoup
+from playwright.sync_api import sync_playwright
 
-URL = "https://fitelite.cz/"
+URL = "https://fitelite.cz"
 CSV_FILE = "obsazenost.csv"
 
 def is_open(now: datetime) -> bool:
     current_time = now.time()
-    weekday = now.weekday()  # 0 = Pondělí, ..., 4 = Pátek, 5 = Sobota, 6 = Neděle
-    
+    weekday = now.weekday()  # 0 = Pondělí, ..., 6 = Neděle
     if weekday < 5:  # Po - Pá: 6:00 - 22:00
         return time(6, 0) <= current_time <= time(22, 0)
     else:            # So - Ne: 7:00 - 21:00
         return time(7, 0) <= current_time <= time(21, 0)
 
 def get_occupancy():
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-    }
-    response = requests.get(URL, headers=headers, timeout=15)
-    response.raise_for_status()
-    
-    soup = BeautifulSoup(response.text, "html.parser")
-    text = soup.get_text(separator=" ", strip=True)
-    
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(URL, wait_until="networkidle", timeout=30000)
+        page.wait_for_timeout(3000)  # Počká 3 sekundy na načtení JavaScriptu
+        
+        text = page.inner_text("body")
+        browser.close()
+        
     match = re.search(r"Aktuální obsazenost posilovny\s*(\d+)\s*%", text, re.IGNORECASE)
     if match:
         return int(match.group(1))
-    raise ValueError("Nepodařilo se najít údaj o obsazenosti na stránce.")
+    raise ValueError("Nepodařilo se najít údaj o obsazenosti ani po načtení přes prohlížeč.")
 
 def main():
     now = datetime.now(ZoneInfo("Europe/Prague"))
     
-    # Kontrola otevírací doby (pokud je zavřeno, skript se bezpečně ukončí)
     if not is_open(now):
         print(f"Zavřeno ({now.strftime('%Y-%m-%d %H:%M:%S')}). Přeskakuji.")
         return
