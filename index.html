@@ -10,7 +10,7 @@
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 1120px; margin: 0 auto; padding: 20px 16px 40px; background: var(--bg); color: var(--text); line-height: 1.5; }
         header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
         h1 { font-size: 1.35rem; margin: 0; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-        .nav-links { display: flex; gap: 16px; font-size: 0.9rem; }
+        .nav-links { display: flex; gap: 16px; font-size: 0.9rem; align-items: center; }
         .nav-links a { color: var(--muted); text-decoration: none; font-weight: 500; }
         .nav-links a:hover { color: var(--primary); }
         .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.03); }
@@ -29,7 +29,7 @@
         .selected-hour-box { background: var(--primary-light); border: 1px solid #bfdbfe; color: #1e3a8a; padding: 10px 14px; border-radius: 10px; font-size: 0.88rem; margin-bottom: 16px; display: none; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
         .days-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
         .day-card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #fcfcfd; }
-        .day-card h3 { margin: 0 0 8px 0; font-size: 0.95rem; font-weight: 700; display: flex; justify-content: space-between; }
+        .day-card h3 { margin: 0 0 8px 0; font-size: 0.95rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
         canvas { width: 100%; height: auto; display: block; }
         .day-canvas { cursor: pointer; }
         footer { text-align: center; font-size: 0.8rem; color: var(--muted); margin-top: 24px; }
@@ -42,7 +42,6 @@
             <a href="#vyvoj">Vývoj</a>
             <a href="#dny">Dny v týdnu</a>
             <a href="obsazenost.csv" download="obsazenost-fitelite.csv" style="color: var(--primary); font-weight: 600;">⬇ Stáhnout CSV</a>
-     </nav>
         </nav>
     </header>
 
@@ -94,7 +93,6 @@
     </div>
 
     <footer>Časy jsou v pásmu Praha. Průměry vycházejí z uložených odečtů v otevírací době.</footer>
-
     <script>
         let rawData = [];
         let activeHours = 24;
@@ -111,7 +109,7 @@
         daysList.forEach(d => {
             const div = document.createElement('div');
             div.className = 'day-card';
-            div.innerHTML = `<h3><span>${d.cs}</span><span style="color:var(--muted);font-weight:400;font-size:0.8rem;" id="sub-${d.en}"></span></h3><canvas class="day-canvas" id="day-${d.en}" width="340" height="170"></canvas>`;
+            div.innerHTML = `<h3><span>${d.cs}</span><span style="color:var(--muted);font-weight:400;font-size:0.78rem;" id="sub-${d.en}"></span></h3><canvas class="day-canvas" id="day-${d.en}" width="340" height="170"></canvas>`;
             grid.appendChild(div);
         });
 
@@ -153,6 +151,7 @@
             .catch(() => {
                 document.getElementById('heroTime').innerText = "Chyba při načítání dat";
             });
+
         function renderTrend() {
             const canvas = document.getElementById('trendCanvas');
             const ctx = canvas.getContext('2d');
@@ -234,7 +233,6 @@
                 });
             }
         }
-
         function clearSelection() {
             selectedSlot = null;
             document.getElementById('selectedBox').style.display = 'none';
@@ -271,6 +269,24 @@
 
                 const dayRows = data28.filter(r => r.dow === d.en);
                 const hourStats = {};
+                let peakVal = -1;
+                let quietVal = 101;
+
+                hours.forEach(hr => {
+                    const vals = dayRows.filter(r => r.hr === hr).map(r => r.occ);
+                    if (vals.length > 0) {
+                        const minV = Math.min(...vals);
+                        const avgV = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+                        const maxV = Math.max(...vals);
+                        hourStats[hr] = { minV, avgV, maxV, count: vals.length };
+
+                        if (avgV > peakVal) peakVal = avgV;
+                        if (avgV < quietVal) quietVal = avgV;
+                    }
+                });
+
+                const peakHours = [];
+                const quietHours = [];
 
                 hours.forEach((hr, i) => {
                     const cx = pad.left + i * slotW + slotW / 2;
@@ -281,20 +297,26 @@
                         ctx.fillText(hr + 'h', cx, h - 6);
                     }
 
-                    const vals = dayRows.filter(r => r.hr === hr).map(r => r.occ);
-                    if (vals.length > 0) {
-                        const minV = Math.min(...vals);
-                        const avgV = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-                        const maxV = Math.max(...vals);
-                        hourStats[hr] = { minV, avgV, maxV, count: vals.length };
+                    const st = hourStats[hr];
+                    if (st) {
+                        const isPeak = peakVal > 0 && (peakVal - st.avgV) <= 3;
+                        const isQuiet = quietVal < 100 && (st.avgV - quietVal) <= 3;
+
+                        if (isPeak) peakHours.push(hr + 'h');
+                        if (isQuiet) quietHours.push(hr + 'h');
 
                         const isSel = selectedSlot && selectedSlot.en === d.en && selectedSlot.hr === hr;
-                        const barH = (avgV / 100) * plotH;
-                        ctx.fillStyle = isSel ? '#1d4ed8' : 'rgba(59, 130, 246, 0.75)';
+                        const barH = (st.avgV / 100) * plotH;
+                        
+                        if (isSel) ctx.fillStyle = '#1d4ed8';
+                        else if (isPeak) ctx.fillStyle = 'rgba(220, 38, 38, 0.78)';
+                        else if (isQuiet) ctx.fillStyle = 'rgba(22, 163, 74, 0.75)';
+                        else ctx.fillStyle = 'rgba(59, 130, 246, 0.75)';
+
                         ctx.fillRect(cx - barW / 2, pad.top + plotH - barH, barW, barH);
 
-                        const yMax = pad.top + plotH * (1 - maxV / 100);
-                        const yMin = pad.top + plotH * (1 - minV / 100);
+                        const yMax = pad.top + plotH * (1 - st.maxV / 100);
+                        const yMin = pad.top + plotH * (1 - st.minV / 100);
                         ctx.strokeStyle = '#0f172a';
                         ctx.lineWidth = 1.2;
                         ctx.beginPath();
@@ -304,6 +326,11 @@
                         ctx.stroke();
                     }
                 });
+
+                const subEl = document.getElementById(`sub-${d.en}`);
+                if (subEl && peakHours.length > 0) {
+                    subEl.innerHTML = `🔥 Špička: <strong style="color:#dc2626">${peakHours.join(', ')} (${peakVal}%)</strong> · 🟢 Volno: <strong style="color:#16a34a">${quietHours.join(', ')} (${quietVal}%)</strong>`;
+                }
 
                 canvas.onclick = e => {
                     const rect = canvas.getBoundingClientRect();
