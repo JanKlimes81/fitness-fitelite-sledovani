@@ -6,6 +6,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: scrape-obsazenost
+  cancel-in-progress: false
+
 jobs:
   scrape:
     runs-on: ubuntu-latest
@@ -31,5 +35,4 @@ jobs:
           git config --local user.email "github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
           git add obsazenost.csv
-          git diff --quiet && git diff --staged --quiet || git commit -m "Aktualizace obsazenosti"
-          git push
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Aktualizace obsazenosti" && git pull --rebase origin main && git push)
