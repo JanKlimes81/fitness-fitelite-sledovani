@@ -219,7 +219,10 @@
             subset.forEach((r, i) => {
                 const x = pad.left + ((r.dateObj.getTime() - minT) / span) * plotW;
                 const y = pad.top + plotH * (1 - r.occ / 100);
-                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                const prev = i > 0 ? subset[i - 1] : null;
+                const gapMin = prev ? (r.dateObj.getTime() - prev.dateObj.getTime()) / 60000 : 0;
+                if (i === 0 || gapMin > 45) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
             });
             ctx.stroke();
 
