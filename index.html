@@ -56,7 +56,6 @@
             <div class="hero-sub" style="margin-top: 8px;">Maximální kapacita: 100 %</div>
         </div>
     </div>
-
     <div class="card" id="vyvoj">
         <div class="section-head">
             <h2>Vývoj obsazenosti</h2>
@@ -82,7 +81,7 @@
         <div class="section-head">
             <div>
                 <h2>Obsazenost podle dne</h2>
-                <div class="hero-sub">Posledních 28 dní · Sloupce ukazují průměr za hodinu, čárky min. a max. Klepnutím na graf vybereš hodinu.</div>
+                <div class="hero-sub">Posledních 90 dní · Sloupce ukazují průměr za hodinu, čárky min. a max. Klepnutím na graf vybereš hodinu.</div>
             </div>
         </div>
         <div class="selected-hour-box" id="selectedBox">
@@ -241,8 +240,9 @@
 
         function renderDays() {
             if (rawData.length === 0) return;
-            const cutoff28 = rawData[rawData.length - 1].dateObj.getTime() - 28 * 24 * 3600 * 1000;
-            const data28 = rawData.filter(r => r.dateObj.getTime() >= cutoff28);
+            const cutoffDays = 90;
+            const cutoff = rawData[rawData.length - 1].dateObj.getTime() - cutoffDays * 24 * 3600 * 1000;
+            const dataPeriod = rawData.filter(r => r.dateObj.getTime() >= cutoff);
             const hours = Array.from({ length: 17 }, (_, i) => i + 6);
 
             daysList.forEach(d => {
@@ -267,7 +267,7 @@
                     ctx.fillText(p + '%', pad.left - 4, y + 3);
                 });
 
-                const dayRows = data28.filter(r => r.dow === d.en);
+                const dayRows = dataPeriod.filter(r => r.dow === d.en);
                 const hourStats = {};
                 let peakVal = -1;
                 let quietVal = 101;
@@ -307,7 +307,7 @@
 
                         const isSel = selectedSlot && selectedSlot.en === d.en && selectedSlot.hr === hr;
                         const barH = (st.avgV / 100) * plotH;
-                        
+
                         if (isSel) ctx.fillStyle = '#1d4ed8';
                         else if (isPeak) ctx.fillStyle = 'rgba(220, 38, 38, 0.78)';
                         else if (isQuiet) ctx.fillStyle = 'rgba(22, 163, 74, 0.75)';
